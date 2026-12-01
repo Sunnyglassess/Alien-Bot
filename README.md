@@ -40,8 +40,11 @@
    *Si se para en algun momento, solo dale a tu tecla de enviar*
    *(Tip: Si quieres que el bot siga encendido cuando bloqueas el celular, escribe `termux-wake-lock` antes de iniciarlo).*
 
-2. Si ya lo habias descargado e iniciado anteriormente lo unico que tienes que escribir sera 
-```bash
+2. Si ya lo habias descargado e iniciado anteriormente lo unico que tienes que escribir sera
+```bash 
+   cd Alien-Bot
+   ``` 
+```
    bash start.sh
    ```
 ---
