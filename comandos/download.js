@@ -65,7 +65,12 @@ const resolveFfmpeg = () => {
         } catch {}
         const localAppData = process.env.LOCALAPPDATA || '';
         const programFiles = process.env.ProgramFiles || 'C:\\Program Files';
-        for (const baseDir of [path.join(localAppData, 'Microsoft', 'WinGet', 'Packages'), 'C:\\ffmpeg', path.join(programFiles, 'ffmpeg')]) {
+        const dirs = [
+            path.join(localAppData, 'Microsoft', 'WinGet', 'Packages'),
+            'C:\\ffmpeg',
+            path.join(programFiles, 'ffmpeg')
+        ];
+        for (const baseDir of dirs) {
             const found = searchFfmpegInDir(baseDir, 0);
             if (found) return found;
         }
@@ -158,4 +163,4 @@ const renderProgressBar = (percent) => {
                 );
             } else if (opts.mute) {
                 args.push(
-                    '-f', `best
+                    '-f', `bestvideo[ext=mp4][height<=${opts.quality}]/bestvideo[height<=${opts
