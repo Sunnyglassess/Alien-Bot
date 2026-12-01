@@ -45,6 +45,7 @@ const parseDownloadOptions = (m) => {
     const tokens = text.split(/\s+/).slice(1);
     const opts = {
         url: null,
+        query: '',
         quality: 720,
         audioOnly: false,
         ptt: false,
@@ -53,6 +54,8 @@ const parseDownloadOptions = (m) => {
         start: null,
         end: null
     };
+
+    const queryParts = [];
 
     for (let i = 0; i < tokens.length; i++) {
         const raw = tokens[i];
@@ -109,9 +112,13 @@ const parseDownloadOptions = (m) => {
             opts.end = tokens[++i];
             continue;
         }
+
+        queryParts.push(raw);
     }
 
-    if (!opts.url) {
+    opts.query = queryParts.join(' ').trim();
+
+    if (!opts.url && !opts.query) {
         const quoted = m?.extendedTextMessage?.contextInfo?.quotedMessage;
         const qText = (
             quoted?.conversation ||
@@ -121,7 +128,11 @@ const parseDownloadOptions = (m) => {
             ''
         ).trim();
         const match = qText.match(/https?:\/\/[^\s]+/i);
-        if (match) opts.url = match[0];
+        if (match) {
+            opts.url = match[0];
+        } else if (qText) {
+            opts.query = qText;
+        }
     }
 
     return opts;
@@ -129,14 +140,15 @@ const parseDownloadOptions = (m) => {
 
 export default {
     name: 'download',
-    aliases: ['dl'],
+    aliases: ['dl', 'yt'],
     execute: async (sock, msg, jid) => {
         const opts = parseDownloadOptions(msg.message);
+        const target = opts.url || (opts.query ? `ytsearch1:${opts.query}` : null);
 
-        if (!opts.url) {
+        if (!target) {
             return sock.sendMessage(
                 jid,
-                { text: '⚠️ Envía o cita un enlace válido.\nEj: !dl https://... 720\nOpciones: 1080/720/480/360, -a (mp3), -ptt (nota de voz), -mute (sin audio), -doc (documento), -ss 00:10 -to 00:30' },
+                { text: '⚠️ Envía un enlace o el nombre a buscar.\nEj: !yt time to pretend\nEj: !dl https://... 720\nOpciones: 1080/720/480/360, -a (mp3), -ptt (nota de voz), -mute (sin audio), -doc (documento), -ss 00:10 -to 00:30' },
                 { quoted: msg }
             );
         }
@@ -153,7 +165,8 @@ export default {
             const args = [
                 '--no-playlist',
                 '--no-warnings',
-                '--max-filesize', sizeTag
+                '--max-filesize', sizeTag,
+                '--print', 'after_move:TITLE:%(title)s'
             ];
 
             if (opts.start || opts.end) {
@@ -168,7 +181,7 @@ export default {
                     '--audio-format', 'mp3',
                     '--audio-quality', '5',
                     '-o', outTemplate,
-                    opts.url
+                    target
                 );
             } else if (opts.mute) {
                 args.push(
@@ -176,24 +189,27 @@ export default {
                     '--postprocessor-args', 'ffmpeg:-an',
                     '--merge-output-format', 'mp4',
                     '-o', outTemplate,
-                    opts.url
+                    target
                 );
             } else {
                 args.push(
                     '-f', `bestvideo[ext=mp4][height<=${opts.quality}]+bestaudio[ext=m4a]/best[ext=mp4][height<=${opts.quality}]/bestvideo[height<=${opts.quality}]+bestaudio/best[height<=${opts.quality}]/best`,
                     '--merge-output-format', 'mp4',
                     '-o', outTemplate,
-                    opts.url
+                    target
                 );
             }
 
-            await execFileAsync(ytDlpBin, args, { windowsHide: true, timeout: 180000 });
+            const { stdout } = await execFileAsync(ytDlpBin, args, { windowsHide: true, timeout: 180000 });
+
+            const titleLine = stdout?.split(/\r?\n/).find(l => l.startsWith('TITLE:'));
+            const mediaTitle = titleLine ? titleLine.replace('TITLE:', '').trim() : '';
 
             const files = await fs.readdir(tempDir);
             const mediaFile = files.find(f => f.startsWith('media.') && !f.endsWith('.part') && !f.endsWith('.ytdl'));
 
             if (!mediaFile) {
-                return sock.sendMessage(jid, { text: `❌ No se pudo descargar el archivo o supera el límite de ${sizeTag}.` }, { quoted: msg });
+                return sock.sendMessage(jid, { text: `❌ No se encontraron resultados o el archivo supera el límite de ${sizeTag}.` }, { quoted: msg });
             }
 
             const fullMediaPath = path.join(tempDir, mediaFile);
@@ -204,22 +220,26 @@ export default {
             }
 
             const mediaBuffer = await fs.readFile(fullMediaPath);
+            const safeFileName = (mediaTitle || 'descarga').replace(/[\\/:*?"<>|]/g, '').slice(0, 60);
 
             if (opts.asDoc) {
                 const mime = opts.audioOnly ? 'audio/mpeg' : 'video/mp4';
-                const fileName = opts.audioOnly ? 'audio.mp3' : `video_${opts.quality}p.mp4`;
+                const fileName = opts.audioOnly ? `${safeFileName}.mp3` : `${safeFileName}_${opts.quality}p.mp4`;
                 await sock.sendMessage(jid, { document: mediaBuffer, mimetype: mime, fileName }, { quoted: msg });
             } else if (opts.audioOnly) {
                 await sock.sendMessage(jid, { audio: mediaBuffer, mimetype: 'audio/mpeg', ptt: opts.ptt }, { quoted: msg });
             } else {
-                await sock.sendMessage(jid, { video: mediaBuffer, caption: `Aquí tienes tu descarga (${opts.quality}p). 📥` }, { quoted: msg });
+                const caption = mediaTitle
+                    ? `🎬 *${mediaTitle}* (${opts.quality}p)`
+                    : `Aquí tienes tu descarga (${opts.quality}p). 📥`;
+                await sock.sendMessage(jid, { video: mediaBuffer, caption }, { quoted: msg });
             }
         } catch (e) {
             if (e.code === 'ENOENT') {
                 return sock.sendMessage(jid, { text: '❌ yt-dlp no está instalado. Reinicia el bot con start.bat o start.sh para instalarlo.' }, { quoted: msg });
             }
             console.error('❌ Error en !download:', e.stderr || e.message || e);
-            await sock.sendMessage(jid, { text: '❌ Error al descargar desde ese enlace (puede ser privado, muy pesado o no compatible).' }, { quoted: msg });
+            await sock.sendMessage(jid, { text: '❌ Error al buscar o descargar el contenido.' }, { quoted: msg });
         } finally {
             await fs.rm(tempDir, { recursive: true, force: true }).catch(() => {});
         }
