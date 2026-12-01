@@ -194,20 +194,27 @@ fs.watch(commandsPath, (eventType, filename) => {
     }, 200));
 });
 
-
 let welcomeSent = false;
 let activeSock = null;
 let savedPhoneNumber = '';
 let reconnectTimer = null;
 
-const askPhoneNumber = () => {
-    return new Promise((resolve) => {
-        const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-        rl.question('\n🤖 Ingresa tu número de WhatsApp (con código de país, SIN el +): ', (answer) => {
-            rl.close();
-            resolve(answer.replace(/\D/g, ''));
+const askPhoneNumber = async () => {
+    while (true) {
+        const cleanNumber = await new Promise((resolve) => {
+            const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+            rl.question('\n🤖 Ingresa tu número de WhatsApp (con código de país, SIN el +): ', (answer) => {
+                rl.close();
+                resolve(answer.replace(/\D/g, ''));
+            });
         });
-    });
+
+        if (cleanNumber.length >= 10 && cleanNumber.length <= 15) {
+            return cleanNumber;
+        }
+
+        console.log('❌ Número inválido. Asegúrate de incluir el código de país sin el símbolo + (ej: 5491122334455).');
+    }
 };
 
 const destroyCurrentSocket = () => {
@@ -237,13 +244,8 @@ async function connectToWhatsApp() {
 
     const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
 
-    
     if (!state.creds.registered && !savedPhoneNumber) {
         savedPhoneNumber = await askPhoneNumber();
-        if (!savedPhoneNumber) {
-            console.log('❌ Número inválido.');
-            process.exit(1);
-        }
     }
 
     let version;
@@ -275,7 +277,6 @@ async function connectToWhatsApp() {
     sock.msgStore = msgStore;
     sock.saveToStore = saveToStore;
 
-
     let pairingRequested = false;
     if (!sock.authState.creds.registered && savedPhoneNumber) {
         setTimeout(async () => {
@@ -295,7 +296,13 @@ async function connectToWhatsApp() {
                 console.log('=============================================\n');
             } catch (err) {
                 pairingRequested = false;
-                console.error('❌ Error al solicitar el código de vinculación:', err?.message || err);
+                const errMsg = err?.message || String(err);
+                console.error('❌ Error al solicitar el código de vinculación:', errMsg);
+                if (errMsg.toLowerCase().includes('phone') || errMsg.toLowerCase().includes('number') || errMsg.toLowerCase().includes('invalid')) {
+                    savedPhoneNumber = '';
+                    destroyCurrentSocket();
+                    connectToWhatsApp();
+                }
             }
         }, 3000);
     }
@@ -303,12 +310,10 @@ async function connectToWhatsApp() {
     sock.ev.process(async (events) => {
         if (sock !== activeSock) return;
 
-        
         if (events['creds.update']) {
             await saveCreds();
         }
 
-        
         if (events['connection.update']) {
             const { connection, lastDisconnect } = events['connection.update'];
 
@@ -316,7 +321,6 @@ async function connectToWhatsApp() {
                 const statusCode = lastDisconnect?.error?.output?.statusCode;
                 const reasonText = lastDisconnect?.error?.message || '';
 
-                
                 if (
                     statusCode === DisconnectReason.loggedOut ||
                     statusCode === DisconnectReason.badSession ||
@@ -335,7 +339,6 @@ async function connectToWhatsApp() {
                     return;
                 }
 
-
                 if (statusCode === DisconnectReason.connectionReplaced || statusCode === 440) {
                     currentStatusLog = '⚠️ Sesión abierta en otra instancia. Deteniendo proceso...\n';
                     console.log(currentStatusLog);
@@ -343,7 +346,6 @@ async function connectToWhatsApp() {
                     process.exit(1);
                 }
 
-                
                 if (statusCode === DisconnectReason.restartRequired || statusCode === 515) {
                     currentStatusLog = '🔄 Completando vinculación...\n';
                     console.log(currentStatusLog);
@@ -351,7 +353,6 @@ async function connectToWhatsApp() {
                     return;
                 }
 
-                
                 currentStatusLog = `🔄 Reconectando${statusCode ? ` (${statusCode})` : ''}... ${reasonText}\n`;
                 console.log(currentStatusLog);
                 scheduleReconnect(3000);
@@ -384,7 +385,6 @@ async function connectToWhatsApp() {
             }
         }
 
-        
         if (events['messages.upsert']) {
             const { messages, type } = events['messages.upsert'];
 
