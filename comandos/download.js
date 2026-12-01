@@ -391,7 +391,8 @@ export default {
                     if (code === 0) {
                         resolve();
                     } else {
-                        reject(new Error(stderrLines.join('').trim() || ('yt-dlp salio con codigo ' + code)));
+                        const fullErr = stderrLines.join('').trim() || stdoutLines.slice(-10).join('\n').trim() || ('yt-dlp salio con codigo ' + code);
+                        reject(new Error(fullErr));
                     }
                 });
             });
@@ -405,6 +406,7 @@ export default {
             const mediaFile = files.find(f => f.startsWith('media.') && !f.endsWith('.part') && !f.endsWith('.ytdl'));
 
             if (!mediaFile) {
+                console.error('❌ Error en !download: No se encontró archivo descargado. Salida:', stdoutLines.join('\n'));
                 await updateStatus('\u274c No se encontraron resultados para descargar.');
                 return;
             }
@@ -427,14 +429,14 @@ export default {
                 await sock.sendMessage(jid, { video: { url: fullMediaPath }, caption }, { quoted: msg });
             }
 
-            await updateStatus('Enviado Correctamente✅');
+            await updateStatus('Enviado');
         } catch (e) {
+            console.error('\n❌ Error en !download:\n', e);
             if (e.code === 'ENOENT') {
                 const errText = '\u274c yt-dlp no est\u00e1 instalado. Reinicia el bot con start.bat o start.sh para instalarlo.';
                 if (statusMsg && statusMsg.key) return updateStatus(errText);
                 return sock.sendMessage(jid, { text: errText }, { quoted: msg });
             }
-            console.error('Error en !download:', e.message || e);
             const errLine = (e.message || '').split('\n').filter(l => l.includes('ERROR:')).pop();
             const failText = '\u274c Error al descargar:\n' + (errLine || 'No se pudo obtener el archivo.');
             if (statusMsg && statusMsg.key) {
