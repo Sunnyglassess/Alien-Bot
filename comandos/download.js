@@ -103,7 +103,121 @@ const renderProgressBar = (percent) => {
     const clamped = Math.max(0, Math.min(100, percent));
     const filled = Math.round(clamped / 10);
     const empty = 10 - filled;
-    return `[${'█'.repeat(filled)}${'░'.repeat(empty)}] ${Math.round(clamped)}\%`; };  const parseDownloadOptions = (m) => { const text = ( m?.conversation \vert{}\vert{} m?.extendedTextMessage?.text \vert{}\vert{} m?.imageMessage?.caption \vert{}\vert{} m?.videoMessage?.caption \vert{}\vert{} m?.documentMessage?.caption \vert{}\vert{} '' ).trim();  const tokens = text.split(/\s+/).slice(1); const opts = { url: null, query: '', quality: 720, audioOnly: false, ptt: false, mute: false, asDoc: false, start: null, end: null };  const queryParts = [];  for (let i = 0; i < tokens.length; i++) { const raw = tokens[i]; const lower = raw.toLowerCase();  if (/^https?:\/\//i.test(raw)) { opts.url = raw; continue; }  const resMatch = lower.match(/^(144\vert{}240\vert{}360\vert{}480\vert{}720\vert{}1080\vert{}1440\vert{}2160)p?$/); if (resMatch) { opts.quality = Number(resMatch[1]); continue; }  if (lower === '4k') { opts.quality = 2160; continue; }  if (lower === '2k') { opts.quality = 1440; continue; }  if (lower === '-a' \vert{}\vert{} lower === '-mp3' \vert{}\vert{} lower === '--audio') { opts.audioOnly = true; continue; }  if (lower === '-ptt' \vert{}\vert{} lower === '-vn' \vert{}\vert{} lower === '--voice') { opts.audioOnly = true; opts.ptt = true; continue; }  if (lower === '-mute' \vert{}\vert{} lower === '-na' \vert{}\vert{} lower === '--no-audio') { opts.mute = true; continue; }  if (lower === '-doc' \vert{}\vert{} lower === '-d' \vert{}\vert{} lower === '--document') { opts.asDoc = true; continue; }  if ((lower === '-ss' \vert{}\vert{} lower === '--start') && tokens[i + 1]) { opts.start = tokens[++i]; continue; }  if ((lower === '-to' \vert{}\vert{} lower === '--end') && tokens[i + 1]) { opts.end = tokens[++i]; continue; }  queryParts.push(raw); }  opts.query = queryParts.join(' ').trim();  if (!opts.url && !opts.query) { const quoted = m?.extendedTextMessage?.contextInfo?.quotedMessage; const qText = ( quoted?.conversation \vert{}\vert{} quoted?.extendedTextMessage?.text \vert{}\vert{} quoted?.imageMessage?.caption \vert{}\vert{} quoted?.videoMessage?.caption \vert{}\vert{} '' ).trim(); const match = qText.match(/https?:\/\/[^\s]+/i); if (match) { opts.url = match[0]; } else if (qText) { opts.query = qText; } }  return opts; };  export default { name: 'download', aliases: ['dl', 'yt'], execute: async (sock, msg, jid) => { const opts = parseDownloadOptions(msg.message); const target = opts.url \vert{}\vert{} (opts.query ? `ytsearch1:${opts.query}` : null);
+    return `[${'█'.repeat(filled)}${'░'.repeat(empty)}] ${Math.round(clamped)}%`;
+};
+
+const parseDownloadOptions = (m) => {
+    const text = (
+        m?.conversation ||
+        m?.extendedTextMessage?.text ||
+        m?.imageMessage?.caption ||
+        m?.videoMessage?.caption ||
+        m?.documentMessage?.caption ||
+        ''
+    ).trim();
+
+    const tokens = text.split(/\s+/).slice(1);
+    const opts = {
+        url: null,
+        query: '',
+        quality: 720,
+        audioOnly: false,
+        ptt: false,
+        mute: false,
+        asDoc: false,
+        start: null,
+        end: null
+    };
+
+    const queryParts = [];
+
+    for (let i = 0; i < tokens.length; i++) {
+        const raw = tokens[i];
+        const lower = raw.toLowerCase();
+
+        if (/^https?:\/\//i.test(raw)) {
+            opts.url = raw;
+            continue;
+        }
+
+        const resMatch = lower.match(/^(144|240|360|480|720|1080|1440|2160)p?$/);
+        if (resMatch) {
+            opts.quality = Number(resMatch[1]);
+            continue;
+        }
+
+        if (lower === '4k') {
+            opts.quality = 2160;
+            continue;
+        }
+
+        if (lower === '2k') {
+            opts.quality = 1440;
+            continue;
+        }
+
+        if (lower === '-a' || lower === '-mp3' || lower === '--audio') {
+            opts.audioOnly = true;
+            continue;
+        }
+
+        if (lower === '-ptt' || lower === '-vn' || lower === '--voice') {
+            opts.audioOnly = true;
+            opts.ptt = true;
+            continue;
+        }
+
+        if (lower === '-mute' || lower === '-na' || lower === '--no-audio') {
+            opts.mute = true;
+            continue;
+        }
+
+        if (lower === '-doc' || lower === '-d' || lower === '--document') {
+            opts.asDoc = true;
+            continue;
+        }
+
+        if ((lower === '-ss' || lower === '--start') && tokens[i + 1]) {
+            opts.start = tokens[++i];
+            continue;
+        }
+
+        if ((lower === '-to' || lower === '--end') && tokens[i + 1]) {
+            opts.end = tokens[++i];
+            continue;
+        }
+
+        queryParts.push(raw);
+    }
+
+    opts.query = queryParts.join(' ').trim();
+
+    if (!opts.url && !opts.query) {
+        const quoted = m?.extendedTextMessage?.contextInfo?.quotedMessage;
+        const qText = (
+            quoted?.conversation ||
+            quoted?.extendedTextMessage?.text ||
+            quoted?.imageMessage?.caption ||
+            quoted?.videoMessage?.caption ||
+            ''
+        ).trim();
+        const match = qText.match(/https?:\/\/[^\s]+/i);
+        if (match) {
+            opts.url = match[0];
+        } else if (qText) {
+            opts.query = qText;
+        }
+    }
+
+    return opts;
+};
+
+export default {
+    name: 'download',
+    aliases: ['dl', 'yt'],
+    execute: async (sock, msg, jid) => {
+        const opts = parseDownloadOptions(msg.message);
+        const target = opts.url || (opts.query ? `ytsearch1:${opts.query}` : null);
 
         if (!target) {
             return sock.sendMessage(
@@ -163,4 +277,168 @@ const renderProgressBar = (percent) => {
                 );
             } else if (opts.mute) {
                 args.push(
-                    '-f', `bestvideo[ext=mp4][height<=${opts.quality}]/bestvideo[height<=${opts
+                    '-f', `bestvideo[ext=mp4][height<=${opts.quality}]/bestvideo[height<=${opts.quality}]/best[height<=${opts.quality}]`,
+                    '--postprocessor-args', 'ffmpeg:-an',
+                    '--merge-output-format', 'mp4',
+                    '-o', outTemplate,
+                    target
+                );
+            } else {
+                args.push(
+                    '-f', `bestvideo[ext=mp4][height<=${opts.quality}]+bestaudio[ext=m4a]/best[ext=mp4][height<=${opts.quality}]/bestvideo[height<=${opts.quality}]+bestaudio/best[height<=${opts.quality}]/best`,
+                    '--merge-output-format', 'mp4',
+                    '-o', outTemplate,
+                    target
+                );
+            }
+
+            const stdoutLines = [];
+            const stderrLines = [];
+
+            await new Promise((resolve, reject) => {
+                const child = spawn(ytDlpBin, args, { windowsHide: true });
+                let lastEditTime = 0;
+                let lineBuffer = '';
+                let streamIndex = 0;
+                let lastStreamPercent = 0;
+                let postProcessing = false;
+
+                const isDualStream = !opts.audioOnly && !opts.mute;
+
+                const handleLine = (line) => {
+                    const clean = line.trim();
+                    if (!clean) return;
+                    stdoutLines.push(clean);
+
+                    if (clean.startsWith('[download] Destination:')) {
+                        streamIndex++;
+                        lastStreamPercent = 0;
+                        return;
+                    }
+
+                    if (clean.startsWith('POST|') && !postProcessing) {
+                        postProcessing = true;
+                        updateStatus(`⚙️ *Procesando archivo...*\n${renderProgressBar(98)}`);
+                        return;
+                    }
+
+                    if (clean.startsWith('PROG|')) {
+                        const [, status, pctStr, totalStr, estStr, speedStr, fragIdxStr, fragCntStr] = clean.split('|');
+
+                        const fragIdx = parseInt(fragIdxStr, 10);
+                        const fragCnt = parseInt(fragCntStr, 10);
+                        const rawPct = parseFloat((pctStr || '').replace('%', '').trim());
+
+                        let streamPct = null;
+                        if (!Number.isNaN(fragCnt) && fragCnt > 0 && !Number.isNaN(fragIdx)) {
+                            streamPct = (fragIdx / fragCnt) * 100;
+                        } else if (!Number.isNaN(rawPct)) {
+                            streamPct = rawPct;
+                        }
+
+                        if (status === 'finished') {
+                            streamPct = 100;
+                        }
+
+                        if (streamPct === null) return;
+                        streamPct = Math.max(lastStreamPercent, Math.min(100, streamPct));
+                        lastStreamPercent = streamPct;
+
+                        let overallPct;
+                        if (isDualStream) {
+                            overallPct = streamIndex <= 1
+                                ? streamPct * 0.8
+                                : 80 + (streamPct * 0.15);
+                        } else {
+                            overallPct = streamPct * 0.95;
+                        }
+
+                        const now = Date.now();
+                        if (now - lastEditTime >= 1800) {
+                            lastEditTime = now;
+                            const bar = renderProgressBar(overallPct);
+                            const candidates = [totalStr, estStr].map(v => (v || '').trim());
+                            const sizeText = candidates.find(v => v && v !== 'NA' && v !== 'N/A' && !v.startsWith('712')) || '';
+                            const speedText = speedStr && !speedStr.includes('NA') && !speedStr.includes('Unknown') ? speedStr.trim() : '';
+                            const details = [sizeText, speedText].filter(Boolean).join(' • ');
+                            updateStatus(`📥 *Descargando...*\n${bar}${details ? `\n⚡ ${details}` : ''}`);
+                        }
+                    }
+                };
+
+                child.stdout.on('data', (chunk) => {
+                    lineBuffer += chunk.toString('utf8');
+                    const parts = lineBuffer.split(/\r?\n|\r/);
+                    lineBuffer = parts.pop() || '';
+                    for (const part of parts) handleLine(part);
+                });
+
+                child.stderr.on('data', (chunk) => {
+                    stderrLines.push(chunk.toString('utf8'));
+                });
+
+                child.on('error', reject);
+
+                child.on('close', (code) => {
+                    if (lineBuffer) handleLine(lineBuffer);
+                    if (code === 0) {
+                        resolve();
+                    } else {
+                        reject(new Error(stderrLines.join('').trim() || `yt-dlp salió con código ${code}`));
+                    }
+                });
+            });
+
+            await updateStatus(`📤 *Enviando a WhatsApp...*\n${renderProgressBar(100)}`);
+
+            const titleLine = stdoutLines.find(l => l.startsWith('TITLE:'));
+            const mediaTitle = titleLine ? titleLine.replace('TITLE:', '').trim() : '';
+
+            const files = await fs.readdir(tempDir);
+            const mediaFile = files.find(f => f.startsWith('media.') && !f.endsWith('.part') && !f.endsWith('.ytdl'));
+
+            if (!mediaFile) {
+                await updateStatus('❌ No se encontraron resultados para descargar.');
+                return;
+            }
+
+            const fullMediaPath = path.join(tempDir, mediaFile);
+            const stat = await fs.stat(fullMediaPath);
+            const sendAsDocument = opts.asDoc || stat.size > AUTO_DOC_THRESHOLD;
+            const safeFileName = (mediaTitle || 'descarga').replace(/[\\/:*?"<>|]/g, '').slice(0, 60);
+
+            if (sendAsDocument) {
+                const mime = opts.audioOnly ? 'audio/mpeg' : 'video/mp4';
+                const fileName = opts.audioOnly ? `${safeFileName}.mp3` : `${safeFileName}_${opts.quality}p.mp4`;
+                await sock.sendMessage(jid, { document: { url: fullMediaPath }, mimetype: mime, fileName }, { quoted: msg });
+            } else if (opts.audioOnly) {
+                await sock.sendMessage(jid, { audio: { url: fullMediaPath }, mimetype: 'audio/mpeg', ptt: opts.ptt }, { quoted: msg });
+            } else {
+                const caption = mediaTitle
+                    ? `🎬 *${mediaTitle}* (${opts.quality}p)`
+                    : `Aquí tienes tu descarga (${opts.quality}p). 📥`;
+                await sock.sendMessage(jid, { video: { url: fullMediaPath }, caption }, { quoted: msg });
+            }
+
+            if (statusMsg?.key) {
+                await sock.sendMessage(jid, { delete: statusMsg.key }).catch(() => {});
+            }
+        } catch (e) {
+            if (e.code === 'ENOENT') {
+                const errText = '❌ yt-dlp no está instalado. Reinicia el bot con start.bat o start.sh para instalarlo.';
+                if (statusMsg?.key) return updateStatus(errText);
+                return sock.sendMessage(jid, { text: errText }, { quoted: msg });
+            }
+            console.error('❌ Error en !download:', e.message || e);
+            const errLine = (e.message || '').split('\n').filter(l => l.includes('ERROR:')).pop();
+            const failText = `❌ Error al descargar:\n${errLine || 'No se pudo obtener el archivo.'}`;
+            if (statusMsg?.key) {
+                await updateStatus(failText);
+            } else {
+                await sock.sendMessage(jid, { text: failText }, { quoted: msg });
+            }
+        } finally {
+            await fs.rm(tempDir, { recursive: true, force: true }).catch(() => {});
+        }
+    }
+};
