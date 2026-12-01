@@ -42,12 +42,20 @@
 
 2. Si ya lo habias descargado e iniciado anteriormente lo unico que tienes que escribir sera
 ```bash 
-   cd Alien-Bot
-   ``` 
-```
-   bash start.sh
+   cd Alien-Bot && bash start.sh
    ```
 ---
+## 🔄 ¿Cómo actualizar el bot?
+Si suben nuevas funciones o correcciones al repositorio, puedes actualizar tu bot sin perder tu sesión de WhatsApp ni tus dependencias(Esto te ahorrara mucho tiempo):
+
+En Windows: Haz doble clic en el archivo update.bat (o ejecuta update.bat en la consola).
+
+En Android (Termux): Entra a la aplicación y ejecuta:
+
+```bash 
+   cd Alien-Bot && bash update.sh
+   ```
+(Nota: Si modificaste archivos originales del bot como index.js o los comandos por defecto, el actualizador los reemplazará por la versión más reciente de GitHub; tus comandos propios nuevos que hayas creado en comandos/ se conservarán).
 
 ## 🔑 ¿Cómo vincular tu WhatsApp?
 Al iniciar el bot por primera vez, la consola te pedirá **tu número de teléfono**.
