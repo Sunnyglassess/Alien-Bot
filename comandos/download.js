@@ -1,15 +1,12 @@
-import { execFile, execFileSync } from 'child_process';
-import { promisify } from 'util';
+import { spawn, execFileSync } from 'child_process';
 import fsSync from 'fs';
 import fs from 'fs/promises';
 import path from 'path';
 import os from 'os';
 
-const execFileAsync = promisify(execFile);
 const isWindows = process.platform === 'win32';
 const isTermux = process.env.PREFIX?.includes('com.termux');
-const MAX_MEDIA_BYTES = 64 * 1024 * 1024;
-const MAX_DOC_BYTES = 100 * 1024 * 1024;
+const AUTO_DOC_THRESHOLD = 64 * 1024 * 1024;
 
 const resolveYtDlp = () => {
     const localBin = path.join(process.cwd(), isWindows ? 'yt-dlp.exe' : 'yt-dlp');
@@ -30,6 +27,13 @@ const resolveYtDlp = () => {
     }
 
     return 'yt-dlp';
+};
+
+const renderProgressBar = (percent) => {
+    const clamped = Math.max(0, Math.min(100, percent));
+    const filled = Math.round(clamped / 10);
+    const empty = 10 - filled;
+    return `[${'█'.repeat(filled)}${'░'.repeat(empty)}] ${clamped.toFixed(1)}%`;
 };
 
 const parseDownloadOptions = (m) => {
@@ -155,17 +159,29 @@ export default {
 
         const tempDir = path.join(os.tmpdir(), 'alien-dl-' + Date.now());
         const ytDlpBin = resolveYtDlp();
-        const sizeLimit = opts.asDoc ? MAX_DOC_BYTES : MAX_MEDIA_BYTES;
-        const sizeTag = opts.asDoc ? '95M' : '60M';
+        let statusMsg = null;
+
+        const updateStatus = async (text) => {
+            if (!statusMsg?.key) return;
+            await sock.sendMessage(jid, { text, edit: statusMsg.key }).catch(() => {});
+        };
 
         try {
             await fs.mkdir(tempDir, { recursive: true });
             const outTemplate = path.join(tempDir, 'media.%(ext)s');
 
+            statusMsg = await sock.sendMessage(
+                jid,
+                { text: `📥 *Preparando descarga...*\n${renderProgressBar(0)}` },
+                { quoted: msg }
+            );
+
             const args = [
                 '--no-playlist',
                 '--no-warnings',
-                '--max-filesize', sizeTag,
+                '--newline',
+                '--progress',
+                '--progress-template', 'download:PROG|%(progress._percent_str)s|%(progress._speed_str)s|%(progress._total_bytes_estimate_str)s',
                 '--print', 'after_move:TITLE:%(title)s'
             ];
 
@@ -179,7 +195,7 @@ export default {
                 args.push(
                     '-x',
                     '--audio-format', 'mp3',
-                    '--audio-quality', '5',
+                    '--audio-quality', '0',
                     '-o', outTemplate,
                     target
                 );
@@ -200,46 +216,111 @@ export default {
                 );
             }
 
-            const { stdout } = await execFileAsync(ytDlpBin, args, { windowsHide: true, timeout: 180000 });
+            const stdoutLines = [];
+            const stderrLines = [];
 
-            const titleLine = stdout?.split(/\r?\n/).find(l => l.startsWith('TITLE:'));
+            await new Promise((resolve, reject) => {
+                const child = spawn(ytDlpBin, args, { windowsHide: true });
+                let lastEditTime = 0;
+                let lastStep = -1;
+                let lineBuffer = '';
+                let mergingNotified = false;
+
+                const handleLine = (line) => {
+                    const clean = line.trim();
+                    if (!clean) return;
+                    stdoutLines.push(clean);
+
+                    if (clean.startsWith('PROG|')) {
+                        const [, pctRaw, speedRaw, sizeRaw] = clean.split('|');
+                        const pct = parseFloat((pctRaw || '0').replace('%', '').trim());
+                        if (!Number.isNaN(pct)) {
+                            const step = Math.floor(pct / 10);
+                            const now = Date.now();
+                            if (step > lastStep && now - lastEditTime >= 1500) {
+                                lastStep = step;
+                                lastEditTime = now;
+                                const bar = renderProgressBar(pct);
+                                const extra = [sizeRaw?.trim(), speedRaw?.trim()].filter(v => v && v !== 'N/A').join(' • ');
+                                updateStatus(`📥 *Descargando...*\n${bar}${extra ? `\n⚡ ${extra}` : ''}`);
+                            }
+                        }
+                    } else if ((clean.startsWith('[Merger]') || clean.startsWith('[ExtractAudio]')) && !mergingNotified) {
+                        mergingNotified = true;
+                        updateStatus(`⚙️ *Procesando archivo...*\n${renderProgressBar(100)}`);
+                    }
+                };
+
+                child.stdout.on('data', (chunk) => {
+                    lineBuffer += chunk.toString('utf8');
+                    const parts = lineBuffer.split(/\r?\n|\r/);
+                    lineBuffer = parts.pop() || '';
+                    for (const part of parts) handleLine(part);
+                });
+
+                child.stderr.on('data', (chunk) => {
+                    stderrLines.push(chunk.toString('utf8'));
+                });
+
+                child.on('error', reject);
+
+                child.on('close', (code) => {
+                    if (lineBuffer) handleLine(lineBuffer);
+                    if (code === 0) {
+                        resolve();
+                    } else {
+                        reject(new Error(stderrLines.join('').trim() || `yt-dlp salió con código ${code}`));
+                    }
+                });
+            });
+
+            await updateStatus(`📤 *Enviando a WhatsApp...*\n${renderProgressBar(100)}`);
+
+            const titleLine = stdoutLines.find(l => l.startsWith('TITLE:'));
             const mediaTitle = titleLine ? titleLine.replace('TITLE:', '').trim() : '';
 
             const files = await fs.readdir(tempDir);
             const mediaFile = files.find(f => f.startsWith('media.') && !f.endsWith('.part') && !f.endsWith('.ytdl'));
 
             if (!mediaFile) {
-                return sock.sendMessage(jid, { text: `❌ No se encontraron resultados o el archivo supera el límite de ${sizeTag}.` }, { quoted: msg });
+                await updateStatus('❌ No se encontraron resultados para descargar.');
+                return;
             }
 
             const fullMediaPath = path.join(tempDir, mediaFile);
             const stat = await fs.stat(fullMediaPath);
-
-            if (stat.size > sizeLimit) {
-                return sock.sendMessage(jid, { text: `❌ El archivo supera el límite permitido (${opts.asDoc ? '100 MB' : '64 MB'}). Prueba con una calidad menor (ej: 480 o 360).` }, { quoted: msg });
-            }
-
-            const mediaBuffer = await fs.readFile(fullMediaPath);
+            const sendAsDocument = opts.asDoc || stat.size > AUTO_DOC_THRESHOLD;
             const safeFileName = (mediaTitle || 'descarga').replace(/[\\/:*?"<>|]/g, '').slice(0, 60);
 
-            if (opts.asDoc) {
+            if (sendAsDocument) {
                 const mime = opts.audioOnly ? 'audio/mpeg' : 'video/mp4';
                 const fileName = opts.audioOnly ? `${safeFileName}.mp3` : `${safeFileName}_${opts.quality}p.mp4`;
-                await sock.sendMessage(jid, { document: mediaBuffer, mimetype: mime, fileName }, { quoted: msg });
+                await sock.sendMessage(jid, { document: { url: fullMediaPath }, mimetype: mime, fileName }, { quoted: msg });
             } else if (opts.audioOnly) {
-                await sock.sendMessage(jid, { audio: mediaBuffer, mimetype: 'audio/mpeg', ptt: opts.ptt }, { quoted: msg });
+                await sock.sendMessage(jid, { audio: { url: fullMediaPath }, mimetype: 'audio/mpeg', ptt: opts.ptt }, { quoted: msg });
             } else {
                 const caption = mediaTitle
                     ? `🎬 *${mediaTitle}* (${opts.quality}p)`
                     : `Aquí tienes tu descarga (${opts.quality}p). 📥`;
-                await sock.sendMessage(jid, { video: mediaBuffer, caption }, { quoted: msg });
+                await sock.sendMessage(jid, { video: { url: fullMediaPath }, caption }, { quoted: msg });
+            }
+
+            if (statusMsg?.key) {
+                await sock.sendMessage(jid, { delete: statusMsg.key }).catch(() => {});
             }
         } catch (e) {
             if (e.code === 'ENOENT') {
-                return sock.sendMessage(jid, { text: '❌ yt-dlp no está instalado. Reinicia el bot con start.bat o start.sh para instalarlo.' }, { quoted: msg });
+                const errText = '❌ yt-dlp no está instalado. Reinicia el bot con start.bat o start.sh para instalarlo.';
+                if (statusMsg?.key) return updateStatus(errText);
+                return sock.sendMessage(jid, { text: errText }, { quoted: msg });
             }
-            console.error('❌ Error en !download:', e.stderr || e.message || e);
-            await sock.sendMessage(jid, { text: '❌ Error al buscar o descargar el contenido.' }, { quoted: msg });
+            console.error('❌ Error en !download:', e.message || e);
+            const failText = '❌ Error al buscar o descargar el contenido.';
+            if (statusMsg?.key) {
+                await updateStatus(failText);
+            } else {
+                await sock.sendMessage(jid, { text: failText }, { quoted: msg });
+            }
         } finally {
             await fs.rm(tempDir, { recursive: true, force: true }).catch(() => {});
         }
