@@ -7,7 +7,8 @@ import os from 'os';
 
 const isWindows = process.platform === 'win32';
 const isTermux = Boolean(process.env.PREFIX && process.env.PREFIX.includes('com.termux'));
-const AUTO_DOC_THRESHOLD = 64 * 1024 * 1024;
+const AUTO_DOC_THRESHOLD = 16 * 1024 * 1024;
+const MAX_DOWNLOAD_SIZE = '250M';
 
 const isValidBinary = (filePath, minSize = 25000000) => {
     try {
@@ -97,6 +98,11 @@ const resolveYtDlp = () => {
     }
 
     return 'yt-dlp';
+};
+
+const resolveCookiesFile = () => {
+    const cookiesPath = path.join(process.cwd(), 'cookies.txt');
+    return fsSync.existsSync(cookiesPath) ? cookiesPath : null;
 };
 
 const renderProgressBar = (percent) => {
@@ -230,6 +236,7 @@ export default {
         const tempDir = path.join(os.tmpdir(), 'alien-dl-' + Date.now());
         const ytDlpBin = resolveYtDlp();
         const ffmpegBin = resolveFfmpeg();
+        const cookiesFile = resolveCookiesFile();
         let statusMsg = null;
 
         const updateStatus = async (text) => {
@@ -251,14 +258,20 @@ export default {
                 '--no-playlist',
                 '--no-warnings',
                 '--newline',
+                '--max-filesize', MAX_DOWNLOAD_SIZE,
+                '--concurrent-fragments', '4',
                 '--progress',
                 '--progress-template', 'download:PROG|%(progress.status)s|%(progress._percent_str)s|%(progress._total_bytes_str)s|%(progress._total_bytes_estimate_str)s|%(progress._speed_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s',
                 '--progress-template', 'postprocess:POST|%(progress.status)s',
-                '--print', 'after_move:TITLE:%(title)s'
+                '--print', 'after_move:META|%(title)s|%(duration)s'
             ];
 
             if (ffmpegBin) {
                 args.push('--ffmpeg-location', ffmpegBin);
+            }
+
+            if (cookiesFile) {
+                args.push('--cookies', cookiesFile);
             }
 
             if (opts.start || opts.end) {
@@ -277,7 +290,8 @@ export default {
                 );
             } else if (opts.mute) {
                 args.push(
-                    '-f', 'bestvideo[ext=mp4][height<=' + opts.quality + ']/bestvideo[height<=' + opts.quality + ']/best[height<=' + opts.quality + ']',
+                    '-S', `res:${opts.quality},vcodec:h264,ext:mp4`,
+                    '-f', 'bv*/b',
                     '--postprocessor-args', 'ffmpeg:-an',
                     '--merge-output-format', 'mp4',
                     '-o', outTemplate,
@@ -285,8 +299,11 @@ export default {
                 );
             } else {
                 args.push(
-                    '-f', 'bestvideo[ext=mp4][height<=' + opts.quality + ']+bestaudio[ext=m4a]/best[ext=mp4][height<=' + opts.quality + ']/bestvideo[height<=' + opts.quality + ']+bestaudio/best[height<=' + opts.quality + ']/best',
+                    '-S', `res:${opts.quality},vcodec:h264,acodec:aac,ext:mp4`,
+                    '-f', 'bv*+ba/b',
                     '--merge-output-format', 'mp4',
+                    '--write-thumbnail',
+                    '--convert-thumbnails', 'jpg',
                     '-o', outTemplate,
                     target
                 );
@@ -399,13 +416,20 @@ export default {
 
             await updateStatus('\ud83d\udce4 *Enviando a WhatsApp...*\n' + renderProgressBar(100));
 
-            const titleLine = stdoutLines.find(l => l.startsWith('TITLE:'));
-            const mediaTitle = titleLine ? titleLine.replace('TITLE:', '').trim() : '';
+            const metaLine = stdoutLines.find(l => l.startsWith('META|'));
+            const metaParts = metaLine ? metaLine.split('|') : [];
+            const mediaTitle = (metaParts[1] || '').trim();
+            const durationSec = parseInt(metaParts[2], 10);
 
             const files = await fs.readdir(tempDir);
-            const mediaFile = files.find(f => f.startsWith('media.') && !f.endsWith('.part') && !f.endsWith('.ytdl'));
+            const mediaFile = files.find(f => f.startsWith('media.') && !f.endsWith('.part') && !f.endsWith('.ytdl') && !f.endsWith('.jpg') && !f.endsWith('.webp'));
+            const thumbFile = files.find(f => f.startsWith('media.') && f.endsWith('.jpg'));
 
             if (!mediaFile) {
+                if (stdoutLines.some(l => l.includes('File is larger than max-filesize'))) {
+                    await updateStatus(`\u274c El archivo supera el l\u00edmite m\u00e1ximo de ${MAX_DOWNLOAD_SIZE}.`);
+                    return;
+                }
                 console.error('❌ Error en !download: No se encontró archivo descargado. Salida:', stdoutLines.join('\n'));
                 await updateStatus('\u274c No se encontraron resultados para descargar.');
                 return;
@@ -416,17 +440,39 @@ export default {
             const sendAsDocument = opts.asDoc || stat.size > AUTO_DOC_THRESHOLD;
             const safeFileName = (mediaTitle || 'descarga').replace(/[\\/:*?"<>|]/g, '').slice(0, 60);
 
+            let jpegThumbnail = undefined;
+            if (thumbFile) {
+                try {
+                    jpegThumbnail = await fs.readFile(path.join(tempDir, thumbFile));
+                } catch {}
+            }
+
             if (sendAsDocument) {
                 const mime = opts.audioOnly ? 'audio/mpeg' : 'video/mp4';
                 const fileName = opts.audioOnly ? safeFileName + '.mp3' : safeFileName + '_' + opts.quality + 'p.mp4';
-                await sock.sendMessage(jid, { document: { url: fullMediaPath }, mimetype: mime, fileName }, { quoted: msg });
+                await sock.sendMessage(jid, { document: { url: fullMediaPath }, mimetype: mime, fileName, jpegThumbnail }, { quoted: msg });
             } else if (opts.audioOnly) {
-                await sock.sendMessage(jid, { audio: { url: fullMediaPath }, mimetype: 'audio/mpeg', ptt: opts.ptt }, { quoted: msg });
+                try {
+                    await sock.sendMessage(jid, { audio: { url: fullMediaPath }, mimetype: 'audio/mpeg', ptt: opts.ptt, seconds: !Number.isNaN(durationSec) ? durationSec : undefined }, { quoted: msg });
+                } catch {
+                    await sock.sendMessage(jid, { document: { url: fullMediaPath }, mimetype: 'audio/mpeg', fileName: safeFileName + '.mp3' }, { quoted: msg });
+                }
             } else {
                 const caption = mediaTitle
                     ? '\ud83c\udfac *' + mediaTitle + '* (' + opts.quality + 'p)'
                     : 'Aqu\u00ed tienes tu descarga (' + opts.quality + 'p). \ud83d\udce5';
-                await sock.sendMessage(jid, { video: { url: fullMediaPath }, caption }, { quoted: msg });
+                const videoPayload = {
+                    video: { url: fullMediaPath },
+                    caption,
+                    mimetype: 'video/mp4',
+                    jpegThumbnail,
+                    seconds: !Number.isNaN(durationSec) ? durationSec : undefined
+                };
+                try {
+                    await sock.sendMessage(jid, videoPayload, { quoted: msg });
+                } catch {
+                    await sock.sendMessage(jid, { document: { url: fullMediaPath }, mimetype: 'video/mp4', fileName: safeFileName + '_' + opts.quality + 'p.mp4', caption, jpegThumbnail }, { quoted: msg });
+                }
             }
 
             await updateStatus('Enviado');
