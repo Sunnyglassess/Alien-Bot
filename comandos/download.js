@@ -6,7 +6,7 @@ import path from 'path';
 import os from 'os';
 
 const isWindows = process.platform === 'win32';
-const isTermux = process.env.PREFIX?.includes('com.termux');
+const isTermux = Boolean(process.env.PREFIX && process.env.PREFIX.includes('com.termux'));
 const AUTO_DOC_THRESHOLD = 64 * 1024 * 1024;
 
 const isValidBinary = (filePath, minSize = 25000000) => {
@@ -103,16 +103,16 @@ const renderProgressBar = (percent) => {
     const clamped = Math.max(0, Math.min(100, percent));
     const filled = Math.round(clamped / 10);
     const empty = 10 - filled;
-    return `[${'█'.repeat(filled)}${'░'.repeat(empty)}] ${Math.round(clamped)}%`;
+    return '[' + '\u2588'.repeat(filled) + '\u2591'.repeat(empty) + '] ' + Math.round(clamped) + '%';
 };
 
 const parseDownloadOptions = (m) => {
     const text = (
-        m?.conversation ||
-        m?.extendedTextMessage?.text ||
-        m?.imageMessage?.caption ||
-        m?.videoMessage?.caption ||
-        m?.documentMessage?.caption ||
+        (m && m.conversation) ||
+        (m && m.extendedTextMessage && m.extendedTextMessage.text) ||
+        (m && m.imageMessage && m.imageMessage.caption) ||
+        (m && m.videoMessage && m.videoMessage.caption) ||
+        (m && m.documentMessage && m.documentMessage.caption) ||
         ''
     ).trim();
 
@@ -193,12 +193,12 @@ const parseDownloadOptions = (m) => {
     opts.query = queryParts.join(' ').trim();
 
     if (!opts.url && !opts.query) {
-        const quoted = m?.extendedTextMessage?.contextInfo?.quotedMessage;
+        const quoted = m && m.extendedTextMessage && m.extendedTextMessage.contextInfo && m.extendedTextMessage.contextInfo.quotedMessage;
         const qText = (
-            quoted?.conversation ||
-            quoted?.extendedTextMessage?.text ||
-            quoted?.imageMessage?.caption ||
-            quoted?.videoMessage?.caption ||
+            (quoted && quoted.conversation) ||
+            (quoted && quoted.extendedTextMessage && quoted.extendedTextMessage.text) ||
+            (quoted && quoted.imageMessage && quoted.imageMessage.caption) ||
+            (quoted && quoted.videoMessage && quoted.videoMessage.caption) ||
             ''
         ).trim();
         const match = qText.match(/https?:\/\/[^\s]+/i);
@@ -217,12 +217,12 @@ export default {
     aliases: ['dl', 'yt'],
     execute: async (sock, msg, jid) => {
         const opts = parseDownloadOptions(msg.message);
-        const target = opts.url || (opts.query ? `ytsearch1:${opts.query}` : null);
+        const target = opts.url || (opts.query ? 'ytsearch1:' + opts.query : null);
 
         if (!target) {
             return sock.sendMessage(
                 jid,
-                { text: '⚠️ Envía un enlace o el nombre a buscar.\nEj: !yt time to pretend\nEj: !dl https://... 720\nOpciones: 1080/720/480/360, -a (mp3), -ptt (nota de voz), -mute (sin audio), -doc (documento), -ss 00:10 -to 00:30' },
+                { text: '\u26a0\ufe0f Env\u00eda un enlace o el nombre a buscar.\nEj: !yt time to pretend\nEj: !dl https://... 720\nOpciones: 1080/720/480/360, -a (mp3), -ptt (nota de voz), -mute (sin audio), -doc (documento), -ss 00:10 -to 00:30' },
                 { quoted: msg }
             );
         }
@@ -233,7 +233,7 @@ export default {
         let statusMsg = null;
 
         const updateStatus = async (text) => {
-            if (!statusMsg?.key) return;
+            if (!statusMsg || !statusMsg.key) return;
             await sock.sendMessage(jid, { text, edit: statusMsg.key }).catch(() => {});
         };
 
@@ -243,7 +243,7 @@ export default {
 
             statusMsg = await sock.sendMessage(
                 jid,
-                { text: `🔍 *Buscando y preparando...*\n${renderProgressBar(0)}` },
+                { text: '\ud83d\udd0d *Buscando y preparando...*\n' + renderProgressBar(0) },
                 { quoted: msg }
             );
 
@@ -264,7 +264,7 @@ export default {
             if (opts.start || opts.end) {
                 const startVal = opts.start || '0';
                 const endVal = opts.end || 'inf';
-                args.push('--download-sections', `*${startVal}-${endVal}`);
+                args.push('--download-sections', '*' + startVal + '-' + endVal);
             }
 
             if (opts.audioOnly) {
@@ -277,7 +277,7 @@ export default {
                 );
             } else if (opts.mute) {
                 args.push(
-                    '-f', `bestvideo[ext=mp4][height<=${opts.quality}]/bestvideo[height<=${opts.quality}]/best[height<=${opts.quality}]`,
+                    '-f', 'bestvideo[ext=mp4][height<=' + opts.quality + ']/bestvideo[height<=' + opts.quality + ']/best[height<=' + opts.quality + ']',
                     '--postprocessor-args', 'ffmpeg:-an',
                     '--merge-output-format', 'mp4',
                     '-o', outTemplate,
@@ -285,7 +285,7 @@ export default {
                 );
             } else {
                 args.push(
-                    '-f', `bestvideo[ext=mp4][height<=${opts.quality}]+bestaudio[ext=m4a]/best[ext=mp4][height<=${opts.quality}]/bestvideo[height<=${opts.quality}]+bestaudio/best[height<=${opts.quality}]/best`,
+                    '-f', 'bestvideo[ext=mp4][height<=' + opts.quality + ']+bestaudio[ext=m4a]/best[ext=mp4][height<=' + opts.quality + ']/bestvideo[height<=' + opts.quality + ']+bestaudio/best[height<=' + opts.quality + ']/best',
                     '--merge-output-format', 'mp4',
                     '-o', outTemplate,
                     target
@@ -318,12 +318,19 @@ export default {
 
                     if (clean.startsWith('POST|') && !postProcessing) {
                         postProcessing = true;
-                        updateStatus(`⚙️ *Procesando archivo...*\n${renderProgressBar(98)}`);
+                        updateStatus('\u2699\ufe0f *Procesando archivo...*\n' + renderProgressBar(98));
                         return;
                     }
 
                     if (clean.startsWith('PROG|')) {
-                        const [, status, pctStr, totalStr, estStr, speedStr, fragIdxStr, fragCntStr] = clean.split('|');
+                        const parts = clean.split('|');
+                        const status = parts[1];
+                        const pctStr = parts[2];
+                        const totalStr = parts[3];
+                        const estStr = parts[4];
+                        const speedStr = parts[5];
+                        const fragIdxStr = parts[6];
+                        const fragCntStr = parts[7];
 
                         const fragIdx = parseInt(fragIdxStr, 10);
                         const fragCnt = parseInt(fragCntStr, 10);
@@ -360,8 +367,8 @@ export default {
                             const candidates = [totalStr, estStr].map(v => (v || '').trim());
                             const sizeText = candidates.find(v => v && v !== 'NA' && v !== 'N/A' && !v.startsWith('712')) || '';
                             const speedText = speedStr && !speedStr.includes('NA') && !speedStr.includes('Unknown') ? speedStr.trim() : '';
-                            const details = [sizeText, speedText].filter(Boolean).join(' • ');
-                            updateStatus(`📥 *Descargando...*\n${bar}${details ? `\n⚡ ${details}` : ''}`);
+                            const details = [sizeText, speedText].filter(Boolean).join(' - ');
+                            updateStatus('\ud83d\udce5 *Descargando...*\n' + bar + (details ? '\n\u26a1 ' + details : ''));
                         }
                     }
                 };
@@ -384,12 +391,12 @@ export default {
                     if (code === 0) {
                         resolve();
                     } else {
-                        reject(new Error(stderrLines.join('').trim() || `yt-dlp salió con código ${code}`));
+                        reject(new Error(stderrLines.join('').trim() || ('yt-dlp salio con codigo ' + code)));
                     }
                 });
             });
 
-            await updateStatus(`📤 *Enviando a WhatsApp...*\n${renderProgressBar(100)}`);
+            await updateStatus('\ud83d\udce4 *Enviando a WhatsApp...*\n' + renderProgressBar(100));
 
             const titleLine = stdoutLines.find(l => l.startsWith('TITLE:'));
             const mediaTitle = titleLine ? titleLine.replace('TITLE:', '').trim() : '';
@@ -398,7 +405,7 @@ export default {
             const mediaFile = files.find(f => f.startsWith('media.') && !f.endsWith('.part') && !f.endsWith('.ytdl'));
 
             if (!mediaFile) {
-                await updateStatus('❌ No se encontraron resultados para descargar.');
+                await updateStatus('\u274c No se encontraron resultados para descargar.');
                 return;
             }
 
@@ -409,30 +416,28 @@ export default {
 
             if (sendAsDocument) {
                 const mime = opts.audioOnly ? 'audio/mpeg' : 'video/mp4';
-                const fileName = opts.audioOnly ? `${safeFileName}.mp3` : `${safeFileName}_${opts.quality}p.mp4`;
+                const fileName = opts.audioOnly ? safeFileName + '.mp3' : safeFileName + '_' + opts.quality + 'p.mp4';
                 await sock.sendMessage(jid, { document: { url: fullMediaPath }, mimetype: mime, fileName }, { quoted: msg });
             } else if (opts.audioOnly) {
                 await sock.sendMessage(jid, { audio: { url: fullMediaPath }, mimetype: 'audio/mpeg', ptt: opts.ptt }, { quoted: msg });
             } else {
                 const caption = mediaTitle
-                    ? `🎬 *${mediaTitle}* (${opts.quality}p)`
-                    : `Aquí tienes tu descarga (${opts.quality}p). 📥`;
+                    ? '\ud83c\udfac *' + mediaTitle + '* (' + opts.quality + 'p)'
+                    : 'Aqu\u00ed tienes tu descarga (' + opts.quality + 'p). \ud83d\udce5';
                 await sock.sendMessage(jid, { video: { url: fullMediaPath }, caption }, { quoted: msg });
             }
 
-            if (statusMsg?.key) {
-                await sock.sendMessage(jid, { delete: statusMsg.key }).catch(() => {});
-            }
+            await updateStatus('Enviado Correctamente✅');
         } catch (e) {
             if (e.code === 'ENOENT') {
-                const errText = '❌ yt-dlp no está instalado. Reinicia el bot con start.bat o start.sh para instalarlo.';
-                if (statusMsg?.key) return updateStatus(errText);
+                const errText = '\u274c yt-dlp no est\u00e1 instalado. Reinicia el bot con start.bat o start.sh para instalarlo.';
+                if (statusMsg && statusMsg.key) return updateStatus(errText);
                 return sock.sendMessage(jid, { text: errText }, { quoted: msg });
             }
-            console.error('❌ Error en !download:', e.message || e);
+            console.error('Error en !download:', e.message || e);
             const errLine = (e.message || '').split('\n').filter(l => l.includes('ERROR:')).pop();
-            const failText = `❌ Error al descargar:\n${errLine || 'No se pudo obtener el archivo.'}`;
-            if (statusMsg?.key) {
+            const failText = '\u274c Error al descargar:\n' + (errLine || 'No se pudo obtener el archivo.');
+            if (statusMsg && statusMsg.key) {
                 await updateStatus(failText);
             } else {
                 await sock.sendMessage(jid, { text: failText }, { quoted: msg });
