@@ -55,9 +55,6 @@ process.on('unhandledRejection', (reason) => {
 
 patchBaileysProto(proto);
 
-let currentStatusLog = '🚀 Iniciando sistema de vinculación...\n';
-let activePairingCode = '';
-
 const printBanner = () => {
     const cols = process.stdout.columns || 80;
     console.clear();
@@ -90,20 +87,10 @@ const printBanner = () => {
         console.log('\x1b[36m%s\x1b[0m', '\n╔══════════════════════╗\n║    🤖  ALIENBOT      ║\n╚══════════════════════╝\n');
     }
 
-    if (activePairingCode) {
-        console.log('=============================================');
-        console.log(`🤖 [ALIENBOT] Código de vinculación: \x1b[32m${activePairingCode}\x1b[0m`);
-        console.log('=============================================\n');
-    } else if (currentStatusLog) {
-        console.log('\x1b[32m%s\x1b[0m', currentStatusLog);
-    }
+    console.log('\x1b[32m%s\x1b[0m', '🚀 Iniciando sistema de vinculación...\n');
 };
 
 printBanner();
-
-process.stdout.on('resize', () => {
-    printBanner();
-});
 
 const wait = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 const randomDelay = () => Math.floor(Math.random() * 300) + 200;
@@ -290,7 +277,6 @@ async function connectToWhatsApp() {
                     code = await sock.requestPairingCode(savedPhoneNumber);
                 }
                 if (sock !== activeSock) return;
-                activePairingCode = code;
                 console.log('\n=============================================');
                 console.log(`🤖 [ALIENBOT] Código de vinculación: \x1b[32m${code}\x1b[0m`);
                 console.log('=============================================\n');
@@ -327,41 +313,34 @@ async function connectToWhatsApp() {
                     statusCode === 401
                 ) {
                     welcomeSent = false;
-                    activePairingCode = '';
                     savedPhoneNumber = '';
                     msgStore.clear();
                     try {
                         fs.rmSync(AUTH_DIR, { recursive: true, force: true });
                     } catch {}
-                    currentStatusLog = '⚠️ Sesión cerrada detectada. Carpeta de sesión eliminada, reiniciando vinculación...\n';
-                    console.log(`\n${currentStatusLog}`);
+                    console.log('\n⚠️ Sesión cerrada detectada. Carpeta de sesión eliminada, reiniciando vinculación...\n');
                     scheduleReconnect(1500);
                     return;
                 }
 
                 if (statusCode === DisconnectReason.connectionReplaced || statusCode === 440) {
-                    currentStatusLog = '⚠️ Sesión abierta en otra instancia. Deteniendo proceso...\n';
-                    console.log(currentStatusLog);
+                    console.log('\n⚠️ Sesión abierta en otra instancia. Deteniendo proceso...\n');
                     destroyCurrentSocket();
                     process.exit(1);
                 }
 
                 if (statusCode === DisconnectReason.restartRequired || statusCode === 515) {
-                    currentStatusLog = '🔄 Completando vinculación...\n';
-                    console.log(currentStatusLog);
+                    console.log('🔄 Completando vinculación...');
                     scheduleReconnect(1000);
                     return;
                 }
 
-                currentStatusLog = `🔄 Reconectando${statusCode ? ` (${statusCode})` : ''}... ${reasonText}\n`;
-                console.log(currentStatusLog);
+                console.log(`🔄 Reconectando${statusCode ? ` (${statusCode})` : ''}... ${reasonText}`);
                 scheduleReconnect(3000);
             }
 
             if (connection === 'open') {
-                activePairingCode = '';
-                currentStatusLog = '✅ [ALIENBOT] Conectado y listo.\n';
-                console.log(`\n${currentStatusLog}`);
+                console.log('\n✅ [ALIENBOT] Conectado y listo.\n');
 
                 if (!welcomeSent && sock.user?.id) {
                     welcomeSent = true;
@@ -369,6 +348,7 @@ async function connectToWhatsApp() {
                     const ownerNumber = ownerJid.split('@')[0];
 
                     const menuText = `👽 *¡Bienvenido a ALIENBOT!* 🚀\n\nAquí tienes tu guía rápida de comandos:\n\n🖼️ *Crear Stickers (responde al archivo):*\n▫️ !sticker o !s (usa -d para deformar a 512x512)\n▫️ !soundsticker o !sa (video con audio, usa -d para 512x512)\n\n🔄 *Convertir Stickers (responde al sticker):*\n▫️ !toimage (Sticker a imagen PNG)\n▫️ !tovideo (Sticker animado a video MP4 con audio, usa -na para silenciar)\n\n📥 *Buscar y Descargar Videos / Música:*\n▫️ !yt <búsqueda> o !dl <link> [calidad]\n   • Ej: !yt time to pretend -a\n   • Calidades: 1080, 720 (por defecto), 480, 360\n   • -a : Descargar solo audio MP3\n   • -ptt : Enviar como nota de voz\n   • -mute : Descargar video sin audio\n   • -doc : Enviar como documento (sin compresión)\n   • -ss 00:10 -to 00:30 : Recortar fragmento\n\n⚠️ *Nota:* Los videos para stickers deben durar hasta 25 segundos.\n¡Disfruta tu bot! 👽`;
+
                     setTimeout(async () => {
                         if (sock !== activeSock) return;
                         try {
