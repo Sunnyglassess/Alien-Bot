@@ -2,14 +2,19 @@ if command -v pkg >/dev/null 2>&1; then
     MISSING_PKGS=""
     command -v ffmpeg >/dev/null 2>&1 || MISSING_PKGS="$MISSING_PKGS ffmpeg"
     command -v git >/dev/null 2>&1 || MISSING_PKGS="$MISSING_PKGS git"
+    command -v python >/dev/null 2>&1 || MISSING_PKGS="$MISSING_PKGS python"
     if [ -n "$MISSING_PKGS" ]; then
         echo "Instalando dependencias del sistema:$MISSING_PKGS..."
         pkg install -y $MISSING_PKGS
     fi
+    if ! command -v yt-dlp >/dev/null 2>&1; then
+        echo "Instalando yt-dlp..."
+        pip install -U yt-dlp
+    fi
 elif command -v apt-get >/dev/null 2>&1; then
-    if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v git >/dev/null 2>&1; then
-        echo "Instalando FFmpeg y Git..."
-        sudo apt-get update && sudo apt-get install -y ffmpeg git
+    if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v git >/dev/null 2>&1 || ! command -v yt-dlp >/dev/null 2>&1; then
+        echo "Instalando FFmpeg, Git y yt-dlp..."
+        sudo apt-get update && sudo apt-get install -y ffmpeg git yt-dlp
     fi
 fi
 

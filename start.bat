@@ -44,6 +44,14 @@ IF NOT EXIST "node_modules\ffmpeg-static\ffmpeg.exe" (
     )
 )
 
+IF NOT EXIST "yt-dlp.exe" (
+    where yt-dlp >nul 2>nul
+    if errorlevel 1 (
+        echo Instalando yt-dlp...
+        curl -L -s https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe -o yt-dlp.exe
+    )
+)
+
 echo.
 echo Iniciando ALIENBOT...
 node index.js

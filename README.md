@@ -70,14 +70,20 @@ Al iniciar el bot por primera vez, la consola te pedirá **tu número de teléfo
 
 ## 📖 Manual de Comandos
 
-Para usar los comandos, simplemente envíale un mensaje al bot. **Recuerda que el bot solo funciona si le respondes (citando) al archivo correspondiente.**
+Para los comandos de stickers, **recuerda responder (citando) al archivo correspondiente**. Para descargas, puedes escribir el enlace directamente o citar un mensaje que lo contenga.
 
 -   **`!sticker`** o **`!s`**: Responde a una foto o video para hacer un sticker. Añade **`-d`** (`!s -d` o `!sticker -d`) para deformar y estirar la imagen o video a **512x512** sin recortar ni dejar bordes.
 -   **`!soundsticker`** o **`!sa`**: Responde a un video con audio para hacer un sticker sonoro. Añade **`-d`** (`!sa -d` o `!soundsticker -d`) para deformar y estirar el video a **512x512**.
 -   **`!toimage`**: Responde a un sticker para convertirlo en imagen PNG (si era animado, te dará el primer cuadro).
--   **`!tovideo`**: Responde a un sticker animado para convertirlo en video MP4 (con su audio incluido si es un sticker sonoro).
-
----
+-   **`!tovideo`**: Responde a un sticker animado para convertirlo en video MP4 (con su audio incluido si es un sticker sonoro; usa **`-na`** para descargarlo silenciado).
+-   **`!download`** o **`!dl`**: Descarga videos o audio de plataformas compatibles (YouTube, TikTok, Instagram, X/Twitter, Facebook, otras +1000...).
+    -   **Uso:** `!download <link> [calidad] [opciones]` (Ejemplo: `!dl https://... 720`).
+    -   **Calidades:** `1080`, `720` (por defecto), `480`, `360`, `240`, `144`.
+    -   **`-a`** (o `-mp3`): Descarga únicamente el audio en formato MP3.
+    -   **`-ptt`** (o `-vn`): Envía el audio directamente como nota de voz.
+    -   **`-mute`** (o `-na`): Descarga el video sin pista de audio.
+    -   **`-doc`**: Envía el archivo como documento para evitar la compresión de WhatsApp (permite hasta 100 MB).
+    -   **`-ss <inicio> -to <fin>`**: Recorta el fragmento indicado antes de enviarlo (Ejemplo: `!dl https://... 720 -ss 00:15 -to 00:45`).
 
 ## 🛠️ ¿Cómo crear tu propio comando? (¡Muy fácil!)
 

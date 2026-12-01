@@ -368,7 +368,7 @@ async function connectToWhatsApp() {
                     const ownerJid = jidNormalizedUser(sock.user.id);
                     const ownerNumber = ownerJid.split('@')[0];
 
-                    const menuText = `👽 *¡Bienvenido a ALIENBOT!* 🚀\n\nAquí tienes tu guía rápida de comandos. Recuerda que debes *responder (citar)* al archivo correspondiente con el comando.\n\n🖼️ *Crear Stickers:*\n▫️ !sticker o !s (Responde a foto/video, usa -d para deformar a 512x512)\n▫️ !soundsticker o !sa (Responde a video con audio, usa -d para deformar a 512x512)\n\n🔄 *Convertir Stickers:*\n▫️ !toimage (Sticker a imagen PNG)\n▫️ !tovideo (Sticker animado a video MP4 con audio)\n\n⚠️ *Nota:* Los videos para stickers deben durar hasta 25 segundos.\n¡Disfruta tu bot! 👽`;
+                    const menuText = `👽 *¡Bienvenido a ALIEN-BOT!* 🚀\n\nAquí tienes tu guía de comandos:\n\n🖼️ *Crear Stickers (responde al archivo):*\n▫️ !sticker o !s (usa -d para deformar a 512x512)\n▫️ !soundsticker o !sa (video con audio, usa -d para 512x512)\n\n🔄 *Convertir Stickers (responde al sticker):*\n▫️ !toimage (Sticker a imagen PNG)\n▫️ !tovideo (Sticker animado a video MP4 con audio, usa -na para silenciar)\n\n📥 *Descargar Videos y Música:*\n▫️ !download o !dl <link> [calidad]\n   • Calidades: 1080, 720 (por defecto), 480, 360\n   • -a : Descargar solo audio MP3\n   • -ptt : Enviar como nota de voz\n   • -mute : Descargar video sin audio\n   • -doc : Enviar como documento (sin compresión)\n   • -ss 00:10 -to 00:30 : Recortar fragmento\n\n⚠️ *Nota:* Los videos para stickers deben durar hasta 25 segundos.\n¡Disfruta tu bot! 👽`;
 
                     setTimeout(async () => {
                         if (sock !== activeSock) return;
