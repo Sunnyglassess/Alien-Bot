@@ -29,11 +29,19 @@ const resolveYtDlp = () => {
     return 'yt-dlp';
 };
 
+const formatBytes = (bytes) => {
+    if (!Number.isFinite(bytes) || bytes <= 0) return '';
+    if (bytes >= 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+    if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    if (bytes >= 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+    return `${Math.round(bytes)} B`;
+};
+
 const renderProgressBar = (percent) => {
     const clamped = Math.max(0, Math.min(100, percent));
     const filled = Math.round(clamped / 10);
     const empty = 10 - filled;
-    return `[${'█'.repeat(filled)}${'░'.repeat(empty)}] ${clamped.toFixed(1)}%`;
+    return `[${'█'.repeat(filled)}${'░'.repeat(empty)}] ${Math.round(clamped)}%`;
 };
 
 const parseDownloadOptions = (m) => {
@@ -172,7 +180,7 @@ export default {
 
             statusMsg = await sock.sendMessage(
                 jid,
-                { text: `📥 *Preparando descarga...*\n${renderProgressBar(0)}` },
+                { text: `🔍 *Buscando y preparando...*\n${renderProgressBar(0)}` },
                 { quoted: msg }
             );
 
@@ -181,7 +189,8 @@ export default {
                 '--no-warnings',
                 '--newline',
                 '--progress',
-                '--progress-template', 'download:PROG|%(progress._percent_str)s|%(progress._speed_str)s|%(progress._total_bytes_estimate_str)s',
+                '--progress-template', 'download:PROG|%(progress.status)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.speed)s',
+                '--progress-template', 'postprocess:POST|%(progress.status)s',
                 '--print', 'after_move:TITLE:%(title)s'
             ];
 
@@ -222,32 +231,77 @@ export default {
             await new Promise((resolve, reject) => {
                 const child = spawn(ytDlpBin, args, { windowsHide: true });
                 let lastEditTime = 0;
-                let lastStep = -1;
                 let lineBuffer = '';
-                let mergingNotified = false;
+                let streamIndex = 0;
+                let lastStreamPercent = 0;
+                let postProcessing = false;
+
+                const isDualStream = !opts.audioOnly && !opts.mute;
 
                 const handleLine = (line) => {
                     const clean = line.trim();
                     if (!clean) return;
                     stdoutLines.push(clean);
 
+                    if (clean.startsWith('[download] Destination:')) {
+                        streamIndex++;
+                        lastStreamPercent = 0;
+                        return;
+                    }
+
+                    if (clean.startsWith('POST|') && !postProcessing) {
+                        postProcessing = true;
+                        updateStatus(`⚙️ *Procesando archivo...*\n${renderProgressBar(98)}`);
+                        return;
+                    }
+
                     if (clean.startsWith('PROG|')) {
-                        const [, pctRaw, speedRaw, sizeRaw] = clean.split('|');
-                        const pct = parseFloat((pctRaw || '0').replace('%', '').trim());
-                        if (!Number.isNaN(pct)) {
-                            const step = Math.floor(pct / 10);
-                            const now = Date.now();
-                            if (step > lastStep && now - lastEditTime >= 1500) {
-                                lastStep = step;
-                                lastEditTime = now;
-                                const bar = renderProgressBar(pct);
-                                const extra = [sizeRaw?.trim(), speedRaw?.trim()].filter(v => v && v !== 'N/A').join(' • ');
-                                updateStatus(`📥 *Descargando...*\n${bar}${extra ? `\n⚡ ${extra}` : ''}`);
-                            }
+                        const [, status, dlRaw, totalRaw, estRaw, fragIdxRaw, fragCntRaw, speedRaw] = clean.split('|');
+
+                        const dlBytes = Number(dlRaw);
+                        const totalBytes = Number(totalRaw) || Number(estRaw);
+                        const fragIdx = Number(fragIdxRaw);
+                        const fragCnt = Number(fragCntRaw);
+                        const speed = Number(speedRaw);
+
+                        let streamPct = null;
+
+                        if (Number.isFinite(fragCnt) && fragCnt > 0 && Number.isFinite(fragIdx)) {
+                            streamPct = (fragIdx / fragCnt) * 100;
+                        } else if (Number.isFinite(totalBytes) && totalBytes > 10240 && Number.isFinite(dlBytes)) {
+                            streamPct = (dlBytes / totalBytes) * 100;
                         }
-                    } else if ((clean.startsWith('[Merger]') || clean.startsWith('[ExtractAudio]')) && !mergingNotified) {
-                        mergingNotified = true;
-                        updateStatus(`⚙️ *Procesando archivo...*\n${renderProgressBar(100)}`);
+
+                        if (status === 'finished') {
+                            streamPct = 100;
+                        }
+
+                        if (streamPct === null) return;
+                        streamPct = Math.max(lastStreamPercent, Math.min(100, streamPct));
+                        lastStreamPercent = streamPct;
+
+                        let overallPct;
+                        if (isDualStream) {
+                            if (streamIndex <= 1) {
+                                overallPct = streamPct * 0.8;
+                            } else {
+                                overallPct = 80 + (streamPct * 0.15);
+                            }
+                        } else {
+                            overallPct = streamPct * 0.95;
+                        }
+
+                        const now = Date.now();
+                        if (now - lastEditTime >= 1800) {
+                            lastEditTime = now;
+                            const bar = renderProgressBar(overallPct);
+                            const sizeText = Number.isFinite(totalBytes) && totalBytes > 10240
+                                ? `${formatBytes(dlBytes)} / ${formatBytes(totalBytes)}`
+                                : formatBytes(dlBytes);
+                            const speedText = Number.isFinite(speed) && speed > 0 ? `${formatBytes(speed)}/s` : '';
+                            const details = [sizeText, speedText].filter(Boolean).join(' • ');
+                            updateStatus(`📥 *Descargando...*\n${bar}${details ? `\n⚡ ${details}` : ''}`);
+                        }
                     }
                 };
 
@@ -314,15 +368,4 @@ export default {
                 if (statusMsg?.key) return updateStatus(errText);
                 return sock.sendMessage(jid, { text: errText }, { quoted: msg });
             }
-            console.error('❌ Error en !download:', e.message || e);
-            const failText = '❌ Error al buscar o descargar el contenido.';
-            if (statusMsg?.key) {
-                await updateStatus(failText);
-            } else {
-                await sock.sendMessage(jid, { text: failText }, { quoted: msg });
-            }
-        } finally {
-            await fs.rm(tempDir, { recursive: true, force: true }).catch(() => {});
-        }
-    }
-};
+            console.error('❌ Error en !download:', e.message || e
