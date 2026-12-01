@@ -8,6 +8,7 @@
 - 📸 Convertir stickers en imágenes normales (PNG).
 - 🎬 Convertir stickers animados en videos (MP4).
 - 🧩 **Modular:** Cualquiera puede crear nuevos comandos fácilmente.
+- 📥 Descargar contenido de casi cualquier plataforma.
 
 ---
 
