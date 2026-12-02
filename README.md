@@ -137,6 +137,7 @@ Aquí encontrarás respuestas a los errores más comunes. Si algo no funciona, r
   1. Debes escribirlo todo en **MAYÚSCULAS**.
   2. El código caduca rápido (suele durar unos minutos). Si tardaste mucho, reinicia el bot para generar uno nuevo.
   3. Asegúrate de que no tengas el bot corriendo en otra terminal o en otro celular. WhatsApp solo permite 1 conexión a la vez.
+  4. Revisa si pusiste correctamente tu número 
 
 **6. Al poner mi número en la consola, dice "Número inválido" o falla la conexión.**
 -   **Solución:** El número **NO** debe llevar el símbolo `+`, ni guiones, ni espacios, ni paréntesis. Tampoco pongas el `0` inicial si tu país lo usa para llamadas locales.
