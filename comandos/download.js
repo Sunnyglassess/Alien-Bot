@@ -8,6 +8,7 @@ import os from 'os';
 const isWindows = process.platform === 'win32';
 const isTermux = Boolean(process.env.PREFIX && process.env.PREFIX.includes('com.termux'));
 const AUTO_DOC_THRESHOLD = 16 * 1024 * 1024;
+const BUFFER_READ_THRESHOLD = 35 * 1024 * 1024;
 const MAX_DOWNLOAD_SIZE = '250M';
 
 const isValidBinary = (filePath, minSize = 25000000) => {
@@ -218,6 +219,21 @@ const parseDownloadOptions = (m) => {
     return opts;
 };
 
+const sendMediaSafely = async (sock, jid, content, quotedMsg) => {
+    try {
+        return await sock.sendMessage(jid, content, { quoted: quotedMsg });
+    } catch (err) {
+        const isMediaUploadErr = String(err?.message || '').includes('Media upload failed') || err?.output?.statusCode === 500;
+        if (!isMediaUploadErr) throw err;
+
+        if (typeof sock.refreshMediaConn === 'function') {
+            await sock.refreshMediaConn(true).catch(() => {});
+        }
+        await new Promise((r) => setTimeout(r, 1500));
+        return await sock.sendMessage(jid, content, { quoted: quotedMsg });
+    }
+};
+
 export default {
     name: 'download',
     aliases: ['dl', 'yt'],
@@ -302,8 +318,6 @@ export default {
                     '-S', `res:${opts.quality},vcodec:h264,acodec:aac,ext:mp4`,
                     '-f', 'bv*+ba/b',
                     '--merge-output-format', 'mp4',
-                    '--write-thumbnail',
-                    '--convert-thumbnails', 'jpg',
                     '-o', outTemplate,
                     target
                 );
@@ -422,8 +436,7 @@ export default {
             const durationSec = parseInt(metaParts[2], 10);
 
             const files = await fs.readdir(tempDir);
-            const mediaFile = files.find(f => f.startsWith('media.') && !f.endsWith('.part') && !f.endsWith('.ytdl') && !f.endsWith('.jpg') && !f.endsWith('.webp'));
-            const thumbFile = files.find(f => f.startsWith('media.') && f.endsWith('.jpg'));
+            const mediaFile = files.find(f => f.startsWith('media.') && !f.endsWith('.part') && !f.endsWith('.ytdl'));
 
             if (!mediaFile) {
                 if (stdoutLines.some(l => l.includes('File is larger than max-filesize'))) {
@@ -439,39 +452,47 @@ export default {
             const stat = await fs.stat(fullMediaPath);
             const sendAsDocument = opts.asDoc || stat.size > AUTO_DOC_THRESHOLD;
             const safeFileName = (mediaTitle || 'descarga').replace(/[\\/:*?"<>|]/g, '').slice(0, 60);
-
-            let jpegThumbnail = undefined;
-            if (thumbFile) {
-                try {
-                    jpegThumbnail = await fs.readFile(path.join(tempDir, thumbFile));
-                } catch {}
-            }
+            const mediaSource = stat.size <= BUFFER_READ_THRESHOLD
+                ? await fs.readFile(fullMediaPath)
+                : { url: fullMediaPath };
 
             if (sendAsDocument) {
                 const mime = opts.audioOnly ? 'audio/mpeg' : 'video/mp4';
                 const fileName = opts.audioOnly ? safeFileName + '.mp3' : safeFileName + '_' + opts.quality + 'p.mp4';
-                await sock.sendMessage(jid, { document: { url: fullMediaPath }, mimetype: mime, fileName, jpegThumbnail }, { quoted: msg });
+                await sendMediaSafely(sock, jid, { document: mediaSource, mimetype: mime, fileName }, msg);
             } else if (opts.audioOnly) {
                 try {
-                    await sock.sendMessage(jid, { audio: { url: fullMediaPath }, mimetype: 'audio/mpeg', ptt: opts.ptt, seconds: !Number.isNaN(durationSec) ? durationSec : undefined }, { quoted: msg });
+                    await sendMediaSafely(sock, jid, {
+                        audio: mediaSource,
+                        mimetype: 'audio/mpeg',
+                        ptt: opts.ptt,
+                        seconds: !Number.isNaN(durationSec) ? durationSec : undefined
+                    }, msg);
                 } catch {
-                    await sock.sendMessage(jid, { document: { url: fullMediaPath }, mimetype: 'audio/mpeg', fileName: safeFileName + '.mp3' }, { quoted: msg });
+                    await sendMediaSafely(sock, jid, {
+                        document: mediaSource,
+                        mimetype: 'audio/mpeg',
+                        fileName: safeFileName + '.mp3'
+                    }, msg);
                 }
             } else {
                 const caption = mediaTitle
                     ? '\ud83c\udfac *' + mediaTitle + '* (' + opts.quality + 'p)'
                     : 'Aqu\u00ed tienes tu descarga (' + opts.quality + 'p). \ud83d\udce5';
-                const videoPayload = {
-                    video: { url: fullMediaPath },
-                    caption,
-                    mimetype: 'video/mp4',
-                    jpegThumbnail,
-                    seconds: !Number.isNaN(durationSec) ? durationSec : undefined
-                };
                 try {
-                    await sock.sendMessage(jid, videoPayload, { quoted: msg });
+                    await sendMediaSafely(sock, jid, {
+                        video: mediaSource,
+                        caption,
+                        mimetype: 'video/mp4',
+                        seconds: !Number.isNaN(durationSec) ? durationSec : undefined
+                    }, msg);
                 } catch {
-                    await sock.sendMessage(jid, { document: { url: fullMediaPath }, mimetype: 'video/mp4', fileName: safeFileName + '_' + opts.quality + 'p.mp4', caption, jpegThumbnail }, { quoted: msg });
+                    await sendMediaSafely(sock, jid, {
+                        document: mediaSource,
+                        mimetype: 'video/mp4',
+                        fileName: safeFileName + '_' + opts.quality + 'p.mp4',
+                        caption
+                    }, msg);
                 }
             }
 
