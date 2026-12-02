@@ -7,7 +7,7 @@ import os from 'os';
 
 const isWindows = process.platform === 'win32';
 const isTermux = Boolean(process.env.PREFIX && process.env.PREFIX.includes('com.termux'));
-const AUTO_DOC_THRESHOLD = 16 * 1024 * 1024;
+const AUTO_DOC_THRESHOLD = 100 * 1024 * 1024;
 const BUFFER_READ_THRESHOLD = 35 * 1024 * 1024;
 const MAX_DOWNLOAD_SIZE = '250M';
 
